@@ -1,8 +1,5 @@
 # Spatial Execution Model
 
-> **Navigation:** [[Home](https://claude.ai/chat/Home)](Home) · [[Getting Started](https://claude.ai/chat/Getting-Started)](Getting-Started) · [[Language Concepts](https://claude.ai/chat/Language-Concepts)](Language-Concepts) · [[Project Architecture](https://claude.ai/chat/Project-Architecture)](Project-Architecture) · Spatial Execution Model · [[Compiler Architecture](https://claude.ai/chat/Compiler-Architecture)](Compiler-Architecture) · [[Parser Design](https://claude.ai/chat/Parser-Design)](Parser-Design) · [[Abstract Spatial Syntax Tree](https://claude.ai/chat/Abstract-Spatial-Syntax-Tree)](Abstract-Spatial-Syntax-Tree) · [[Intermediate Representation](https://claude.ai/chat/Intermediate-Representation)](Intermediate-Representation) · [[Pulse Engine](https://claude.ai/chat/Pulse-Engine)](Pulse-Engine) · [[Memory Model](https://claude.ai/chat/Memory-Model)](Memory-Model) · [[Coordinate System](https://claude.ai/chat/Coordinate-System)](Coordinate-System) · [[Type System](https://claude.ai/chat/Type-System)](Type-System) · [[Standard Library](https://claude.ai/chat/Standard-Library)](Standard-Library) · [[Repository Structure](https://claude.ai/chat/Repository-Structure)](Repository-Structure) · [[Design Principles](https://claude.ai/chat/Design-Principles)](Design-Principles) · [[Performance](https://claude.ai/chat/Performance)](Performance) · [[Contributing](https://claude.ai/chat/Contributing)](Contributing) · [[FAQ](https://claude.ai/chat/FAQ)](FAQ) · [[Glossary](https://claude.ai/chat/Glossary)](Glossary)
-
----
 
 ## 1. Purpose of this page
 
@@ -13,7 +10,7 @@ This is the most theoretically dense page in the wiki; it assumes
 familiarity with structured operational semantics (SOS) notation at the
 level of an introductory programming-languages course, though the notation
 is kept as lightweight as possible. Readers who want the conceptual,
-non-formal version should read [[Language Concepts](https://claude.ai/chat/Language-Concepts)](Language-Concepts) §3.6
+non-formal version should read [Language Concepts](Language-Concepts) §3.6
 first.
 
 This page is a wiki-native elaboration of `spec/SEMANTICS.md` in the
@@ -82,13 +79,13 @@ satisfied, it remains satisfied for all larger `t`. ∎
 This gives the system a **monotonic "unlocking" semantics**: once a pulse
 reaches a point, that point stays reachable for the rest of the simulation
 run under the current (v0.1) semantics. This is a deliberate simplification
-— see [[Pulse Engine](https://claude.ai/chat/Pulse-Engine)](Pulse-Engine) §5 for discussion of bounded-duration
+— see [Pulse Engine](Pulse-Engine) §5 for discussion of bounded-duration
 pulses as a future relaxation, and why that relaxation is *not* assumed by
 default.
 
 ### 3.2 Worked numeric example
 
-Take the tetrahedron example from [[Getting Started](https://claude.ai/chat/Getting-Started)](Getting-Started) §5:
+Take the tetrahedron example from [Getting Started](Getting-Started) §5:
 vertex `A` at `(1,1,1)`, vertex `B` at `(1,−1,−1)`, pulse velocity
 `v = φ ≈ 1.618`, birth tick `b = 0`.
 
@@ -145,9 +142,9 @@ image[IP] = DeclareVertex(n)     S = x::y::z::S'     c = (x,y,z) valid
 ```
 
 where `α : Coord → Addr` is the phi-pi addressing function defined in
-[[Coordinate System](https://claude.ai/chat/Coordinate-System)](Coordinate-System) §2, and "valid" means the coordinate
+[Coordinate System](Coordinate-System) §2, and "valid" means the coordinate
 passes the finiteness and magnitude checks in
-[[Type System](https://claude.ai/chat/Type-System)](Type-System) §2.
+[Type System](Type-System) §2.
 
 **Store / Load**
 ```
@@ -212,7 +209,7 @@ position* (`PhiPiAddress`) — the vertex table is the bridge between the two.
 ## 7. Known semantic gaps (stated explicitly)
 
 Consistent with the project's documentation discipline
-([[Design Principles](https://claude.ai/chat/Design-Principles)](Design-Principles) §1), the following rough edges are
+([Design Principles](Design-Principles) §1), the following rough edges are
 named here rather than glossed over:
 
 - **Unbound-name fallback to origin.** If `Load(n)` or `Store(n)` is
@@ -230,7 +227,7 @@ named here rather than glossed over:
   but doing so is nontrivial and unexplored.
 - **No confluence or termination proof.** Once `LOOP`/`JumpIf` are wired
   into dispatch (currently they parse but are largely inert — see
-  [[Type System](https://claude.ai/chat/Type-System)](Type-System) §6), no formal guarantee is offered, or even
+  [Type System](Type-System) §6), no formal guarantee is offered, or even
   conjectured, about termination or confluence of Eye of Horus programs.
   This is an explicit open problem, not a claimed result.
 
@@ -240,7 +237,7 @@ named here rather than glossed over:
   page in the same pull request** that adds it to `Vm::execute()` — an
   implemented instruction without a corresponding formal rule is
   considered a documentation defect under this project's standards (see
-  [[Design Principles](https://claude.ai/chat/Design-Principles)](Design-Principles) §1).
+  [Design Principles](Design-Principles) §1).
 - **Reason about pulse timing using the closed-form `radius(p,t)` formula**
   (§3) rather than by mentally simulating tick-by-tick — the closed form is
   exact and avoids off-by-one errors that are easy to make when reasoning
@@ -266,7 +263,7 @@ named here rather than glossed over:
   (`VmConfig::stack_depth`, default 4096); exceeding it raises
   `EohError::Runtime("operand stack overflow")` rather than causing
   undefined behavior, consistent with the project's no-`unsafe` policy
-  ([[Project Architecture](https://claude.ai/chat/Project-Architecture)](Project-Architecture) §2.3).
+  ([Project Architecture](Project-Architecture) §2.3).
 
 ## 10. Future Improvements
 
@@ -279,7 +276,7 @@ named here rather than glossed over:
 - Once control flow is wired into dispatch (Roadmap Phase 1), extend this
   page with small-step rules for `Jump`, `JumpIf`, `Call`, and `Return`,
   and begin formal investigation of the Turing-completeness question (see
-  [[FAQ](https://claude.ai/chat/FAQ)](FAQ) and [[Type System](https://claude.ai/chat/Type-System)](Type-System) §6).
+  [FAQ](FAQ) and [Type System](Type-System) §6).
 
 ---
 
@@ -287,7 +284,7 @@ named here rather than glossed over:
 
 **Eye of Horus Wiki** · Page 5 of 20 · *Spatial Execution Model*
 Maintained alongside the reference implementation at
-[[github.com/Ciprian-LocalPulse/Eye-of-Horus](https://github.com/Ciprian-LocalPulse/Eye-of-Horus)](https://github.com/Ciprian-LocalPulse/Eye-of-Horus).
+[github.com/Ciprian-LocalPulse/Eye-of-Horus](https://github.com/Ciprian-LocalPulse/Eye-of-Horus).
 Licensed under Apache-2.0.
 
-**Previous:** [[← Project Architecture](https://claude.ai/chat/Project-Architecture)](Project-Architecture) · **Next:** [[Compiler Architecture →](https://claude.ai/chat/Compiler-Architecture)](Compiler-Architecture)
+**Previous:** [← Project Architecture](Project-Architecture) · **Next:** [Compiler Architecture →](Compiler-Architecture)
