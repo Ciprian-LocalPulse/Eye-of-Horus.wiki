@@ -1,367 +1,457 @@
+<html>
+<body>
+<!--StartFragment--><html><head></head><body><h1>Project Architecture</h1>
+<blockquote>
+<p><strong>Navigation:</strong> <a href="https://claude.ai/chat/Home">Home</a> · <a href="https://claude.ai/chat/Getting-Started">Getting Started</a> · <a href="https://claude.ai/chat/Language-Concepts">Language Concepts</a> · Project Architecture · <a href="https://claude.ai/chat/Spatial-Execution-Model">Spatial Execution Model</a> · <a href="https://claude.ai/chat/Compiler-Architecture">Compiler Architecture</a> · <a href="https://claude.ai/chat/Parser-Design">Parser Design</a> · <a href="https://claude.ai/chat/Abstract-Spatial-Syntax-Tree">Abstract Spatial Syntax Tree</a> · <a href="https://claude.ai/chat/Intermediate-Representation">Intermediate Representation</a> · <a href="https://claude.ai/chat/Pulse-Engine">Pulse Engine</a> · <a href="https://claude.ai/chat/Memory-Model">Memory Model</a> · <a href="https://claude.ai/chat/Coordinate-System">Coordinate System</a> · <a href="https://claude.ai/chat/Type-System">Type System</a> · <a href="https://claude.ai/chat/Standard-Library">Standard Library</a> · <a href="https://claude.ai/chat/Repository-Structure">Repository Structure</a> · <a href="https://claude.ai/chat/Design-Principles">Design Principles</a> · <a href="https://claude.ai/chat/Performance">Performance</a> · <a href="https://claude.ai/chat/Contributing">Contributing</a> · <a href="https://claude.ai/chat/FAQ">FAQ</a> · <a href="https://claude.ai/chat/Glossary">Glossary</a></p>
+</blockquote>
+<hr>
+<h2>1. Purpose of this page</h2>
+<p>This page describes the system-level architecture of the Eye of Horus
+reference implementation: how its nine Rust crates depend on one another,
+what boundary each crate enforces, and why the pipeline is decomposed the
+way it is. Where <a href="https://claude.ai/chat/Language-Concepts">Language Concepts</a> explained the
+<em>language</em> from a user's perspective, this page explains the
+<em>implementation</em> from a systems-engineering perspective — the audience is
+contributors and researchers who need to know where a given piece of
+behavior lives before they can change or extend it.</p>
+<h2>2. Design goals behind the architecture</h2>
+<p>Four goals shaped the crate decomposition, in priority order:</p>
+<ol>
+<li><strong>Independent testability.</strong> Every crate should be unit-testable in
+isolation, without needing to spin up the full pipeline. This is why
+<code>eoh-core</code> (geometry primitives) has no dependency on <code>eoh-lexer</code>, and
+<code>eoh-lexer</code> has no dependency on <code>eoh-parser</code> — each layer's correctness
+can be verified without its consumers existing yet.</li>
+<li><strong>Layer separation matching compiler theory, not convenience.</strong> The
+crate boundaries mirror the classical compiler pipeline (lexical
+analysis → syntax analysis → semantic analysis → IR lowering →
+optimization → code generation) rather than being organized around,
+say, "everything the CLI needs" as a single crate. This makes the
+codebase legible to anyone with general compiler-construction
+background, independent of Eye of Horus specifics.</li>
+<li><strong>No <code>unsafe</code> code, anywhere.</strong> Every crate declares
+<code>#![deny(unsafe_code)]</code>. This is an architectural constraint, not a
+style preference: it means memory-safety bugs in this codebase are, by
+construction, impossible without deliberately circumventing a compiler
+lint — see <a href="https://claude.ai/chat/Design-Principles">Design Principles</a> §3.</li>
+<li><strong>Documentation is not optional.</strong> Every crate declares
+<code>#![deny(missing_docs)]</code>. A public item without a doc comment is a
+compile error, not a linter warning. This architectural choice trades
+contributor friction (you cannot add an undocumented public field) for
+a codebase where <code>cargo doc</code> output is always complete, never a stub.</li>
+</ol>
+<h2>3. The nine-crate workspace</h2>
+<pre><code class="language-mermaid">graph BT
+    core["eoh-core\nGeometry primitives,\ncoordinates, pulses, errors"]
+
+    lexer["eoh-lexer\nTokenizer"]
+    ast["eoh-ast\nAST node definitions"]
+    parser["eoh-parser\nRecursive-descent parser"]
+
+    compiler["eoh-compiler\nResolver, type-checker,\nMIR, optimizer, emitter"]
+    vm["eoh-vm\nSpatial virtual machine"]
+    stdlib["eoh-stdlib\nBuilt-in functions"]
+
+    lsp["eoh-lsp\nLanguage server\n(scaffolded)"]
+    cli["eoh-cli\n'eoh' command-line tool"]
+
+    lexer --&gt; core
+    ast --&gt; core
+    parser --&gt; core
+    parser --&gt; lexer
+    parser --&gt; ast
+
+    compiler --&gt; core
+    compiler --&gt; ast
+    compiler --&gt; lexer
+    compiler --&gt; parser
+
+    vm --&gt; core
+    vm --&gt; compiler
+
+    stdlib --&gt; core
+    stdlib --&gt; vm
+
+    lsp --&gt; core
+    lsp --&gt; lexer
+    lsp --&gt; parser
+    lsp --&gt; compiler
+
+    cli --&gt; core
+    cli --&gt; lexer
+    cli --&gt; parser
+    cli --&gt; compiler
+    cli --&gt; vm
+
+    style core fill:#533483,stroke:#fff,color:#fff
+    style cli fill:#e94560,stroke:#fff,color:#fff
+</code></pre>
+<p>ASCII dependency summary (arrows read "depends on"):</p>
+<pre><code class="language-text">eoh-cli    --&gt; eoh-core, eoh-lexer, eoh-parser, eoh-compiler, eoh-vm
+eoh-lsp    --&gt; eoh-core, eoh-lexer, eoh-parser, eoh-compiler
+eoh-vm     --&gt; eoh-core, eoh-compiler
+eoh-stdlib --&gt; eoh-core, eoh-vm
+eoh-compiler --&gt; eoh-core, eoh-ast, eoh-lexer, eoh-parser
+eoh-parser --&gt; eoh-core, eoh-lexer, eoh-ast
+eoh-ast    --&gt; eoh-core
+eoh-lexer  --&gt; eoh-core
+eoh-core   --&gt; (no internal dependencies — the foundation)
+</code></pre>
+<p>Note that <code>eoh-core</code> has <strong>zero dependencies on any other crate in this
+workspace</strong>. This is deliberate: it is the shared vocabulary (coordinates,
+errors, pulses, spatial fields) that every other layer builds on, and a
+dependency cycle back into it from a higher layer would indicate a layering
+violation.</p>
+<h2>4. Crate-by-crate responsibility</h2>
+
+Crate | Responsibility | Depends on | Detail page
+-- | -- | -- | --
+eoh-core | Coord3D, PhiPiAddress, Pulse, ActivationField, SpatialField<V>, EohError | (none) | Coordinate System, Memory Model, Pulse Engine
+eoh-lexer | Hand-written tokenizer; no parser-generator dependency | eoh-core | Parser Design §2
+eoh-ast | serde-serializable AST node definitions | eoh-core | Abstract Spatial Syntax Tree
+eoh-parser | Recursive-descent parser, precedence-climbing expression parser | eoh-core, eoh-lexer, eoh-ast | Parser Design
+eoh-compiler | Resolver → type-checker → MIR lowering → optimizer → bytecode emitter | eoh-core, eoh-ast, eoh-lexer, eoh-parser | Compiler Architecture, Intermediate Representation
+eoh-vm | Stack-based bytecode interpreter over the spatial field | eoh-core, eoh-compiler | Spatial Execution Model
+eoh-stdlib | Geometry, math, and spatial-query built-in functions | eoh-core, eoh-vm | Standard Library
+eoh-lsp | Language Server Protocol implementation (scaffolded) | eoh-core, eoh-lexer, eoh-parser, eoh-compiler | Repository Structure §5
+eoh-cli | The eoh command-line tool | all of the above except eoh-lsp's event loop | Getting Started §6
 
 
-The architecture of **Eye of Horus** is designed around a modular, deterministic, and extensible pipeline. Each subsystem has a clearly defined responsibility, allowing the language, compiler, runtime, and developer tooling to evolve independently while maintaining a coherent execution model.
+<h2>8. Where the architecture is intentionally incomplete</h2>
+<p>In the spirit of the project's documentation discipline (see
+<a href="https://claude.ai/chat/Design-Principles">Design Principles</a> §1), it is worth stating plainly
+where this architecture has known gaps rather than presenting it as a
+finished system:</p>
+<ul>
+<li><strong>No shared IR crate between <code>eoh-compiler</code>'s MIR and <code>eoh-vm</code>'s
+bytecode</strong>, as discussed in §5 — currently the same crate owns both, which
+is adequate for a single backend target but would need revisiting for a
+second one.</li>
+<li><strong><code>eoh-lsp</code> has no wired event loop</strong> — the crate exists, with
+<code>capabilities</code>, <code>diagnostics</code>, and <code>handlers</code> modules scaffolded and
+unit-testable in isolation, but <code>LspServer::run()</code> currently calls
+<code>todo!()</code>. See <a href="https://claude.ai/chat/Repository-Structure">Repository Structure</a> §5 and the
+project roadmap, Phase 3.</li>
+<li><strong>No plugin or extension architecture</strong> exists for adding new shape
+kinds or built-in functions without modifying <code>eoh-core</code> and
+<code>eoh-stdlib</code> directly. This is a deliberate simplicity choice for a
+pre-alpha language with a still-changing core grammar — see
+<a href="https://claude.ai/chat/Design-Principles">Design Principles</a> §5 on premature extensibility.</li>
+</ul>
+<h2>9. Best Practices</h2>
+<ul>
+<li><strong>When adding a new crate-spanning feature, start from <code>eoh-core</code>.</strong> If
+your feature needs a new fundamental type (e.g., a new geometric
+primitive), define it in <code>eoh-core</code> first, with its own unit tests, before
+touching any consuming crate — this keeps the dependency graph in §3
+acyclic by construction.</li>
+<li><strong>Never introduce a dependency arrow against the grain of §3's diagram.</strong>
+If you find yourself wanting <code>eoh-core</code> to depend on <code>eoh-parser</code> (for
+example), that is a strong signal the functionality belongs in a
+different crate, or that the diagram itself needs an RFC-discussed
+revision.</li>
+<li><strong>Treat crate boundaries as API boundaries</strong>, not just file-organization
+conveniences — public items in each crate should be designed as if an
+external consumer (e.g., a future third-party tool) might depend on them
+directly.</li>
+</ul>
+<h2>10. Implementation Notes</h2>
+<ul>
+<li>The full crate dependency graph in §3 can be regenerated and verified
+directly via <code>cargo tree --workspace</code>, which will match the diagram
+above exactly — if it doesn't, the diagram is stale and should be
+treated as a documentation bug.</li>
+<li>Workspace-level dependency version pinning (§7) is defined once in the
+root <code>Cargo.toml</code>'s <code>[workspace.dependencies]</code> table and referenced via
+<code>{ workspace = true }</code> in every crate's own <code>Cargo.toml</code> — this is
+standard Cargo workspace practice, not an Eye-of-Horus-specific
+convention.</li>
+</ul>
+<h2>11. Future Improvements</h2>
+<ul>
+<li>Extract a shared <code>eoh-bytecode</code> crate if/when a second bytecode consumer
+(e.g., a native-code backend) is added — see §5.</li>
+<li>Wire the <code>eoh-lsp</code> event loop and add it to the dependency graph as a
+fully realized consumer, per Roadmap Phase 3.</li>
+<li>Consider a <code>cargo-deny</code>-style CI check that fails the build if the
+dependency graph diverges from the documented architecture in this page,
+closing the loop between documentation and enforcement.</li>
+</ul>
+<hr>
+<h2>Footer</h2>
+<p><strong>Eye of Horus Wiki</strong> · Page 4 of 20 · <em>Project Architecture</em>
+Maintained alongside the reference implementation at
+<a href="https://github.com/Ciprian-LocalPulse/Eye-of-Horus">github.com/Ciprian-LocalPulse/Eye-of-Horus</a>.
+Licensed under Apache-2.0.</p>
+<p><strong>Previous:</strong> <a href="https://claude.ai/chat/Language-Concepts">← Language Concepts</a> · <strong>Next:</strong> <a href="https://claude.ai/chat/Spatial-Execution-Model">Spatial Execution Model →</a></p></body></html><!--EndFragment-->
+</body>
+</html># Project Architecture
 
-Rather than treating compilation and execution as isolated stages, Eye of Horus views them as successive transformations of a spatial model.
+> **Navigation:** [[Home](https://claude.ai/chat/Home)](Home) · [[Getting Started](https://claude.ai/chat/Getting-Started)](Getting-Started) · [[Language Concepts](https://claude.ai/chat/Language-Concepts)](Language-Concepts) · Project Architecture · [[Spatial Execution Model](https://claude.ai/chat/Spatial-Execution-Model)](Spatial-Execution-Model) · [[Compiler Architecture](https://claude.ai/chat/Compiler-Architecture)](Compiler-Architecture) · [[Parser Design](https://claude.ai/chat/Parser-Design)](Parser-Design) · [[Abstract Spatial Syntax Tree](https://claude.ai/chat/Abstract-Spatial-Syntax-Tree)](Abstract-Spatial-Syntax-Tree) · [[Intermediate Representation](https://claude.ai/chat/Intermediate-Representation)](Intermediate-Representation) · [[Pulse Engine](https://claude.ai/chat/Pulse-Engine)](Pulse-Engine) · [[Memory Model](https://claude.ai/chat/Memory-Model)](Memory-Model) · [[Coordinate System](https://claude.ai/chat/Coordinate-System)](Coordinate-System) · [[Type System](https://claude.ai/chat/Type-System)](Type-System) · [[Standard Library](https://claude.ai/chat/Standard-Library)](Standard-Library) · [[Repository Structure](https://claude.ai/chat/Repository-Structure)](Repository-Structure) · [[Design Principles](https://claude.ai/chat/Design-Principles)](Design-Principles) · [[Performance](https://claude.ai/chat/Performance)](Performance) · [[Contributing](https://claude.ai/chat/Contributing)](Contributing) · [[FAQ](https://claude.ai/chat/FAQ)](FAQ) · [[Glossary](https://claude.ai/chat/Glossary)](Glossary)
 
 ---
 
-# Architectural Overview
+## 1. Purpose of this page
 
-The complete processing pipeline is illustrated below.
+This page describes the system-level architecture of the Eye of Horus
+reference implementation: how its nine Rust crates depend on one another,
+what boundary each crate enforces, and why the pipeline is decomposed the
+way it is. Where [[Language Concepts](https://claude.ai/chat/Language-Concepts)](Language-Concepts) explained the
+*language* from a user's perspective, this page explains the
+*implementation* from a systems-engineering perspective — the audience is
+contributors and researchers who need to know where a given piece of
+behavior lives before they can change or extend it.
 
-```text
-                    Source Code
-                         │
-                         ▼
-                 Lexical Analysis
-                         │
-                         ▼
-                      Parser
-                         │
-                         ▼
-         Abstract Spatial Syntax Tree (ASST)
-                         │
-                         ▼
-               Semantic Analysis
-                         │
-                         ▼
-            Intermediate Representation (IR)
-                         │
-                         ▼
-                 Optimization Passes
-                         │
-                         ▼
-                  Runtime Execution
-                         │
-                         ▼
-                    Pulse Engine
-                         │
-                         ▼
-              Spatial State Evolution
+## 2. Design goals behind the architecture
+
+Four goals shaped the crate decomposition, in priority order:
+
+1. **Independent testability.** Every crate should be unit-testable in
+   isolation, without needing to spin up the full pipeline. This is why
+   `eoh-core` (geometry primitives) has no dependency on `eoh-lexer`, and
+   `eoh-lexer` has no dependency on `eoh-parser` — each layer's correctness
+   can be verified without its consumers existing yet.
+2. **Layer separation matching compiler theory, not convenience.** The
+   crate boundaries mirror the classical compiler pipeline (lexical
+   analysis → syntax analysis → semantic analysis → IR lowering →
+   optimization → code generation) rather than being organized around,
+   say, "everything the CLI needs" as a single crate. This makes the
+   codebase legible to anyone with general compiler-construction
+   background, independent of Eye of Horus specifics.
+3. **No `unsafe` code, anywhere.** Every crate declares
+   `#![deny(unsafe_code)]`. This is an architectural constraint, not a
+   style preference: it means memory-safety bugs in this codebase are, by
+   construction, impossible without deliberately circumventing a compiler
+   lint — see [[Design Principles](https://claude.ai/chat/Design-Principles)](Design-Principles) §3.
+4. **Documentation is not optional.** Every crate declares
+   `#![deny(missing_docs)]`. A public item without a doc comment is a
+   compile error, not a linter warning. This architectural choice trades
+   contributor friction (you cannot add an undocumented public field) for
+   a codebase where `cargo doc` output is always complete, never a stub.
+
+## 3. The nine-crate workspace
+
+```mermaid
+graph BT
+    core["eoh-core\nGeometry primitives,\ncoordinates, pulses, errors"]
+
+    lexer["eoh-lexer\nTokenizer"]
+    ast["eoh-ast\nAST node definitions"]
+    parser["eoh-parser\nRecursive-descent parser"]
+
+    compiler["eoh-compiler\nResolver, type-checker,\nMIR, optimizer, emitter"]
+    vm["eoh-vm\nSpatial virtual machine"]
+    stdlib["eoh-stdlib\nBuilt-in functions"]
+
+    lsp["eoh-lsp\nLanguage server\n(scaffolded)"]
+    cli["eoh-cli\n'eoh' command-line tool"]
+
+    lexer --> core
+    ast --> core
+    parser --> core
+    parser --> lexer
+    parser --> ast
+
+    compiler --> core
+    compiler --> ast
+    compiler --> lexer
+    compiler --> parser
+
+    vm --> core
+    vm --> compiler
+
+    stdlib --> core
+    stdlib --> vm
+
+    lsp --> core
+    lsp --> lexer
+    lsp --> parser
+    lsp --> compiler
+
+    cli --> core
+    cli --> lexer
+    cli --> parser
+    cli --> compiler
+    cli --> vm
+
+    style core fill:#533483,stroke:#fff,color:#fff
+    style cli fill:#e94560,stroke:#fff,color:#fff
 ```
 
-Each stage performs a single responsibility before handing control to the next component.
-
----
-
-# High-Level Components
-
-Eye of Horus is composed of several major subsystems.
-
-| Component | Responsibility |
-|----------|----------------|
-| Lexer | Converts source text into lexical tokens. |
-| Parser | Builds the Abstract Spatial Syntax Tree (ASST). |
-| Semantic Analyzer | Validates language rules and symbol relationships. |
-| Intermediate Representation | Produces a compiler-friendly internal model. |
-| Optimizer | Improves performance while preserving semantics. |
-| Runtime | Executes spatial programs. |
-| Pulse Engine | Synchronizes deterministic execution. |
-| Standard Library | Provides reusable language functionality. |
-| Tooling | Supports formatting, diagnostics, testing, and documentation. |
-
----
-
-# Layered Design
-
-Eye of Horus follows a layered architecture.
+ASCII dependency summary (arrows read "depends on"):
 
 ```text
-+--------------------------------------+
-| Developer Tools                      |
-+--------------------------------------+
-| Standard Library                     |
-+--------------------------------------+
-| Runtime & Pulse Engine               |
-+--------------------------------------+
-| Intermediate Representation          |
-+--------------------------------------+
-| Semantic Analysis                    |
-+--------------------------------------+
-| Parser                               |
-+--------------------------------------+
-| Lexer                                |
-+--------------------------------------+
-| Source Code                          |
-+--------------------------------------+
+eoh-cli    --> eoh-core, eoh-lexer, eoh-parser, eoh-compiler, eoh-vm
+eoh-lsp    --> eoh-core, eoh-lexer, eoh-parser, eoh-compiler
+eoh-vm     --> eoh-core, eoh-compiler
+eoh-stdlib --> eoh-core, eoh-vm
+eoh-compiler --> eoh-core, eoh-ast, eoh-lexer, eoh-parser
+eoh-parser --> eoh-core, eoh-lexer, eoh-ast
+eoh-ast    --> eoh-core
+eoh-lexer  --> eoh-core
+eoh-core   --> (no internal dependencies — the foundation)
 ```
 
-Each layer communicates only through well-defined interfaces.
+Note that `eoh-core` has **zero dependencies on any other crate in this
+workspace**. This is deliberate: it is the shared vocabulary (coordinates,
+errors, pulses, spatial fields) that every other layer builds on, and a
+dependency cycle back into it from a higher layer would indicate a layering
+violation.
 
-This minimizes coupling and simplifies maintenance.
+## 4. Crate-by-crate responsibility
 
----
+| Crate | Responsibility | Depends on | Detail page |
+|---|---|---|---|
+| `eoh-core` | `Coord3D`, `PhiPiAddress`, `Pulse`, `ActivationField`, `SpatialField<V>`, `EohError` | *(none)* | [[Coordinate System](https://claude.ai/chat/Coordinate-System)](Coordinate-System), [[Memory Model](https://claude.ai/chat/Memory-Model)](Memory-Model), [[Pulse Engine](https://claude.ai/chat/Pulse-Engine)](Pulse-Engine) |
+| `eoh-lexer` | Hand-written tokenizer; no parser-generator dependency | `eoh-core` | [[Parser Design](https://claude.ai/chat/Parser-Design)](Parser-Design) §2 |
+| `eoh-ast` | `serde`-serializable AST node definitions | `eoh-core` | [[Abstract Spatial Syntax Tree](https://claude.ai/chat/Abstract-Spatial-Syntax-Tree)](Abstract-Spatial-Syntax-Tree) |
+| `eoh-parser` | Recursive-descent parser, precedence-climbing expression parser | `eoh-core`, `eoh-lexer`, `eoh-ast` | [[Parser Design](https://claude.ai/chat/Parser-Design)](Parser-Design) |
+| `eoh-compiler` | Resolver → type-checker → MIR lowering → optimizer → bytecode emitter | `eoh-core`, `eoh-ast`, `eoh-lexer`, `eoh-parser` | [[Compiler Architecture](https://claude.ai/chat/Compiler-Architecture)](Compiler-Architecture), [[Intermediate Representation](https://claude.ai/chat/Intermediate-Representation)](Intermediate-Representation) |
+| `eoh-vm` | Stack-based bytecode interpreter over the spatial field | `eoh-core`, `eoh-compiler` | [[Spatial Execution Model](https://claude.ai/chat/Spatial-Execution-Model)](Spatial-Execution-Model) |
+| `eoh-stdlib` | Geometry, math, and spatial-query built-in functions | `eoh-core`, `eoh-vm` | [[Standard Library](https://claude.ai/chat/Standard-Library)](Standard-Library) |
+| `eoh-lsp` | Language Server Protocol implementation (scaffolded) | `eoh-core`, `eoh-lexer`, `eoh-parser`, `eoh-compiler` | [[Repository Structure](https://claude.ai/chat/Repository-Structure)](Repository-Structure) §5 |
+| `eoh-cli` | The `eoh` command-line tool | all of the above except `eoh-lsp`'s event loop | [[Getting Started](https://claude.ai/chat/Getting-Started)](Getting-Started) §6 |
 
-# Source Layer
+## 5. Why `eoh-vm` depends on `eoh-compiler` rather than the reverse
 
-The source layer contains the developer-written program.
+A design choice worth explaining explicitly: `eoh-vm` depends on
+`eoh-compiler` (specifically, on `eoh_compiler::bytecode::{BytecodeImage,
+Instruction}`), rather than the two crates sharing a bytecode-format crate
+independent of both, or the compiler depending on the VM's instruction
+definitions.
 
-Its only responsibility is to express computational intent using the Eye of Horus language.
+**Rationale:** the bytecode format is conceptually an *output artifact* of
+compilation — it is the compiler's business to define its own target
+format, and the VM's business to consume that format. This mirrors how,
+e.g., an assembler defines an object-file format and a linker/loader
+consumes it, rather than the reverse. The alternative (a third,
+format-only crate) was considered and rejected for v0.1 as premature
+abstraction — see [[RFC 0001](https://github.com/Ciprian-LocalPulse/Eye-of-Horus/blob/main/rfcs/0001-phi-pi-addressing.md)](https://github.com/Ciprian-LocalPulse/Eye-of-Horus/blob/main/rfcs/0001-phi-pi-addressing.md)
+for the project's general stance on deferring abstraction until a second
+concrete use case justifies it. If a second bytecode consumer emerges
+(e.g., an ahead-of-time native-code backend), extracting a shared
+`eoh-bytecode` crate becomes the natural refactor — tracked as a Future
+Improvement below.
 
-The compiler is responsible for interpreting this intent.
+## 6. Data flow through the workspace, end to end
 
----
+```mermaid
+sequenceDiagram
+    participant U as User (.eoh file)
+    participant CLI as eoh-cli
+    participant Lex as eoh-lexer
+    participant Par as eoh-parser
+    participant Comp as eoh-compiler
+    participant VM as eoh-vm
 
-# Lexical Analysis
-
-The lexer converts raw text into a sequence of tokens.
-
-Typical tokens include:
-
-- Identifiers
-- Keywords
-- Literals
-- Operators
-- Delimiters
-- Attributes
-- Annotations
-
-The lexer performs no semantic reasoning. It simply transforms source text into a structured token stream that the parser can understand.
-
----
-
-# Parsing
-
-The parser transforms the token stream into an **Abstract Spatial Syntax Tree (ASST)**.
-
-Unlike traditional Abstract Syntax Trees, the ASST preserves spatial semantics.
-
-Typical node types include:
-
-- Entity declarations
-- Coordinate definitions
-- Constraints
-- Relationships
-- Pulse declarations
-- Spatial expressions
-
-The ASST becomes the canonical representation of every program.
-
----
-
-# Semantic Analysis
-
-Semantic analysis validates program correctness before execution.
-
-Responsibilities include:
-
-- Symbol resolution
-- Scope validation
-- Type checking
-- Coordinate validation
-- Relationship verification
-- Constraint consistency
-- Dependency analysis
-
-Only semantically valid programs continue through the compilation pipeline.
-
----
-
-# Intermediate Representation
-
-After semantic validation, the compiler transforms the ASST into an **Intermediate Representation (IR)**.
-
-The IR is independent of source syntax and optimized for compiler transformations.
-
-Benefits include:
-
-- Simplified optimization
-- Backend independence
-- Easier debugging
-- Multiple compilation targets
-- Stable compiler passes
-
----
-
-# Optimization Pipeline
-
-Optimization improves execution efficiency while preserving deterministic behavior.
-
-Possible optimization passes include:
-
-- Dead entity elimination
-- Constant propagation
-- Constraint simplification
-- Spatial locality optimization
-- Relationship pruning
-- Pulse scheduling
-- Graph simplification
-
-Every optimization must preserve observable program behavior.
-
----
-
-# Runtime
-
-The runtime hosts the computational universe.
-
-Primary responsibilities include:
-
-- Entity management
-- Spatial indexing
-- Coordinate updates
-- Relationship tracking
-- Resource management
-- Constraint evaluation
-- State evolution
-
-The runtime executes the optimized intermediate representation rather than interpreting source code directly.
-
----
-
-# Pulse Engine
-
-The Pulse Engine is the heart of execution.
-
-Each pulse performs the following sequence.
-
-```text
-Evaluate Entities
-        │
-        ▼
-Resolve Constraints
-        │
-        ▼
-Update Relationships
-        │
-        ▼
-Move Entities
-        │
-        ▼
-Commit New State
+    U->>CLI: eoh run program.eoh
+    CLI->>Lex: lex(source, file_id)
+    Lex-->>CLI: Vec<Token>
+    CLI->>Par: parse(tokens, file_id)
+    Par-->>CLI: Module (AST)
+    CLI->>Comp: compile(source, file_id, opts)
+    Comp->>Comp: resolve() -> Module
+    Comp->>Comp: typeck::check()
+    Comp->>Comp: lower() -> Mir
+    Comp->>Comp: optimise::run()
+    Comp->>Comp: emit() -> BytecodeImage
+    Comp-->>CLI: CompileOutput
+    CLI->>VM: run(bytecode, VmConfig)
+    VM->>VM: execute() [dispatch loop]
+    VM-->>CLI: VmState
+    CLI-->>U: "✓ executed in N ticks, ..."
 ```
 
-Every pulse produces a new deterministic spatial configuration.
+Note that `eoh-cli`'s `cmd_run` actually calls `eoh_compiler::compile`
+directly (which internally performs lex + parse + resolve + typecheck +
+lower + optimize + emit as a single pipeline call), rather than manually
+orchestrating each library separately — the diagram above shows the
+*logical* sequence of stages, which is spread across `compile()`'s
+internal implementation as described in
+[[Compiler Architecture](https://claude.ai/chat/Compiler-Architecture)](Compiler-Architecture) §2.
+
+## 7. Workspace-level engineering conventions
+
+These conventions apply uniformly across all nine crates and are enforced
+either by the Rust compiler directly or by workspace-level `Cargo.toml`
+settings:
+
+| Convention | Enforcement mechanism | Rationale |
+|---|---|---|
+| No `unsafe` code | `#![deny(unsafe_code)]` per crate | See §2.3 above |
+| No undocumented public items | `#![deny(missing_docs)]` per crate | See §2.4 above |
+| Shared dependency versions | `[workspace.dependencies]` in root `Cargo.toml` | Prevents version drift between crates (e.g. two different `serde` versions) |
+| Consistent error handling | `EohError` (from `eoh-core`) used throughout, not ad hoc `String` errors or panics | Enables uniform diagnostic reporting in the CLI and future LSP |
+| Release profile tuning | `lto = true`, `codegen-units = 1`, `strip = "symbols"` in `[profile.release]` | Optimized binary size/speed for the `eoh` CLI distribution, once performance work begins — see [[Performance](https://claude.ai/chat/Performance)](Performance) |
+
+## 8. Where the architecture is intentionally incomplete
+
+In the spirit of the project's documentation discipline (see
+[[Design Principles](https://claude.ai/chat/Design-Principles)](Design-Principles) §1), it is worth stating plainly
+where this architecture has known gaps rather than presenting it as a
+finished system:
+
+- **No shared IR crate between `eoh-compiler`'s MIR and `eoh-vm`'s
+  bytecode**, as discussed in §5 — currently the same crate owns both, which
+  is adequate for a single backend target but would need revisiting for a
+  second one.
+- **`eoh-lsp` has no wired event loop** — the crate exists, with
+  `capabilities`, `diagnostics`, and `handlers` modules scaffolded and
+  unit-testable in isolation, but `LspServer::run()` currently calls
+  `todo!()`. See [[Repository Structure](https://claude.ai/chat/Repository-Structure)](Repository-Structure) §5 and the
+  project roadmap, Phase 3.
+- **No plugin or extension architecture** exists for adding new shape
+  kinds or built-in functions without modifying `eoh-core` and
+  `eoh-stdlib` directly. This is a deliberate simplicity choice for a
+  pre-alpha language with a still-changing core grammar — see
+  [[Design Principles](https://claude.ai/chat/Design-Principles)](Design-Principles) §5 on premature extensibility.
+
+## 9. Best Practices
+
+- **When adding a new crate-spanning feature, start from `eoh-core`.** If
+  your feature needs a new fundamental type (e.g., a new geometric
+  primitive), define it in `eoh-core` first, with its own unit tests, before
+  touching any consuming crate — this keeps the dependency graph in §3
+  acyclic by construction.
+- **Never introduce a dependency arrow against the grain of §3's diagram.**
+  If you find yourself wanting `eoh-core` to depend on `eoh-parser` (for
+  example), that is a strong signal the functionality belongs in a
+  different crate, or that the diagram itself needs an RFC-discussed
+  revision.
+- **Treat crate boundaries as API boundaries**, not just file-organization
+  conveniences — public items in each crate should be designed as if an
+  external consumer (e.g., a future third-party tool) might depend on them
+  directly.
+
+## 10. Implementation Notes
+
+- The full crate dependency graph in §3 can be regenerated and verified
+  directly via `cargo tree --workspace`, which will match the diagram
+  above exactly — if it doesn't, the diagram is stale and should be
+  treated as a documentation bug.
+- Workspace-level dependency version pinning (§7) is defined once in the
+  root `Cargo.toml`'s `[workspace.dependencies]` table and referenced via
+  `{ workspace = true }` in every crate's own `Cargo.toml` — this is
+  standard Cargo workspace practice, not an Eye-of-Horus-specific
+  convention.
+
+## 11. Future Improvements
+
+- Extract a shared `eoh-bytecode` crate if/when a second bytecode consumer
+  (e.g., a native-code backend) is added — see §5.
+- Wire the `eoh-lsp` event loop and add it to the dependency graph as a
+  fully realized consumer, per Roadmap Phase 3.
+- Consider a `cargo-deny`-style CI check that fails the build if the
+  dependency graph diverges from the documented architecture in this page,
+  closing the loop between documentation and enforcement.
 
 ---
 
-# Standard Library
+## Footer
 
-The standard library provides reusable language functionality.
+**Eye of Horus Wiki** · Page 4 of 20 · *Project Architecture*
+Maintained alongside the reference implementation at
+[[github.com/Ciprian-LocalPulse/Eye-of-Horus](https://github.com/Ciprian-LocalPulse/Eye-of-Horus)](https://github.com/Ciprian-LocalPulse/Eye-of-Horus).
+Licensed under Apache-2.0.
 
-Future modules may include:
-
-- Mathematics
-- Geometry
-- Collections
-- Networking
-- Time
-- Serialization
-- Visualization
-- Concurrency
-
-Keeping the standard library separate from the compiler core ensures a clean architecture.
-
----
-
-# Developer Tooling
-
-A modern programming language requires professional tooling.
-
-Planned tools include:
-
-- Formatter
-- Linter
-- Package Manager
-- Documentation Generator
-- Language Server
-- Debugger
-- Profiler
-- Test Runner
-
-These tools rely on the same language specification to provide a consistent developer experience.
-
----
-
-# Extensibility
-
-Every architectural layer is designed to evolve independently.
-
-Possible future extensions include:
-
-- Alternative parsers
-- Additional optimization passes
-- Multiple runtime implementations
-- Plugin-based compiler extensions
-- Experimental execution engines
-- Alternative code generation backends
-
-The modular architecture minimizes the impact of future changes.
-
----
-
-# Architectural Principles
-
-The architecture follows several core engineering principles.
-
-| Principle | Description |
-|-----------|-------------|
-| Single Responsibility | Every subsystem has one clearly defined responsibility. |
-| Modularity | Components remain loosely coupled and independently maintainable. |
-| Determinism | Execution is fully reproducible. |
-| Separation of Concerns | Parsing, compilation, optimization, and execution remain isolated. |
-| Extensibility | New capabilities integrate without redesigning the system. |
-| Maintainability | Clear interfaces simplify long-term development. |
-
----
-
-# Long-Term Vision
-
-The architecture is designed to support future research in:
-
-- Distributed execution
-- Parallel Pulse Engines
-- Heterogeneous hardware acceleration
-- GPU-assisted computation
-- Visual programming environments
-- AI-assisted optimization
-- Simulation frameworks
-- Large-scale spatial computing
-
-The current architecture intentionally leaves room for these future capabilities.
-
----
-
-# Summary
-
-Eye of Horus is not simply a compiler.
-
-It is a complete computational ecosystem where language design, compiler engineering, optimization, runtime execution, and spatial reasoning operate together through clearly separated architectural layers.
-
-This modular approach enables long-term maintainability, deterministic execution, and continuous evolution while preserving the core philosophy of spatial-first programming.
-
----
-
-## Related Pages
-
-- Home
-- Getting Started
-- Language Concepts
-- Spatial Execution Model
-- Compiler Architecture
-- Memory Model
-- Pulse Engine
-- Repository Structure
-
----
-
-## License
-
-Copyright © 2026 Ciprian Ștefan Pleșca.
-
-Licensed under the Apache License 2.0.
-
-See the `LICENSE` file for complete licensing information.
-
----
-
-## Contributing
-
-Contributions are welcome through GitHub Issues, Discussions, and Pull Requests.
-
-Please review the contribution guidelines before submitting changes.
-
----
-
-*Eye of Horus is an open research initiative dedicated to advancing the future of spatial programming languages through transparent design, deterministic execution, and community-driven innovation.*
+**Previous:** [[← Language Concepts](https://claude.ai/chat/Language-Concepts)](Language-Concepts) · **Next:** [[Spatial Execution Model →](https://claude.ai/chat/Spatial-Execution-Model)](Spatial-Execution-Model)
