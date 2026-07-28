@@ -6,7 +6,6 @@
 
 ---
 
-> **Navigation:** Home · [Getting Started](Getting-Started) · [Language Concepts](Language-Concepts) · [Project Architecture](Project-Architecture) · [Spatial Execution Model](Spatial-Execution-Model) · [Compiler Architecture](Compiler-Architecture) · [Parser Design](Parser-Design) · [Abstract Spatial Syntax Tree](Abstract-Spatial-Syntax-Tree) · [Intermediate Representation](Intermediate-Representation) · [Pulse Engine](Pulse-Engine) · [Memory Model](Memory-Model) · [Coordinate System](Coordinate-System) · [Type System](Type-System) · [Standard Library](Standard-Library) · [Repository Structure](Repository-Structure) · [Design Principles](Design-Principles) · [Performance](Performance) · [Contributing](Contributing) · [FAQ](FAQ) · [Glossary](Glossary)
 
 ---
 
