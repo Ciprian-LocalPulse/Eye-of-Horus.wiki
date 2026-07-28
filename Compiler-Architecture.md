@@ -2,9 +2,7 @@
 <body>
 <!--StartFragment--><html><head></head><body><h1>Compiler Architecture</h1>
 <blockquote>
-<p><strong>Navigation:</strong> <a href="https://claude.ai/chat/Home">Home</a> · <a href="https://claude.ai/chat/Getting-Started">Getting Started</a> · <a href="https://claude.ai/chat/Language-Concepts">Language Concepts</a> · <a href="https://claude.ai/chat/Project-Architecture">Project Architecture</a> · <a href="https://claude.ai/chat/Spatial-Execution-Model">Spatial Execution Model</a> · Compiler Architecture · <a href="https://claude.ai/chat/Parser-Design">Parser Design</a> · <a href="https://claude.ai/chat/Abstract-Spatial-Syntax-Tree">Abstract Spatial Syntax Tree</a> · <a href="https://claude.ai/chat/Intermediate-Representation">Intermediate Representation</a> · <a href="https://claude.ai/chat/Pulse-Engine">Pulse Engine</a> · <a href="https://claude.ai/chat/Memory-Model">Memory Model</a> · <a href="https://claude.ai/chat/Coordinate-System">Coordinate System</a> · <a href="https://claude.ai/chat/Type-System">Type System</a> · <a href="https://claude.ai/chat/Standard-Library">Standard Library</a> · <a href="https://claude.ai/chat/Repository-Structure">Repository Structure</a> · <a href="https://claude.ai/chat/Design-Principles">Design Principles</a> · <a href="https://claude.ai/chat/Performance">Performance</a> · <a href="https://claude.ai/chat/Contributing">Contributing</a> · <a href="https://claude.ai/chat/FAQ">FAQ</a> · <a href="https://claude.ai/chat/Glossary">Glossary</a></p>
-</blockquote>
-<hr>
+
 <h2>1. Purpose of this page</h2>
 <p>This page details the <code>eoh-compiler</code> crate: the middle-end and back-end of
 the pipeline, responsible for turning a parsed AST into an executable
